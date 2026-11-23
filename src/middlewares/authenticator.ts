@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from "express"
 import { CustomRequest } from "../utils/interfaces"
 import jwt from "jsonwebtoken"
 import { ACCESS_TOKEN_SECRET, JWT_SECRET } from "../helper/configHelper"
-import { decryptForAccessToken } from "../helper/secret_functions"
+import { decryptForAccessToken, verify_access_token_v2 } from "../helper/secret_functions"
 import { get_session_by_id } from "../models/pg/sessions"
 import { throwError } from "../controllers/common"
 export const authenticator = async (
@@ -12,16 +12,16 @@ export const authenticator = async (
 ) => {
     try {
         const refreshToken = req.cookies?.["refresh-token"] || req.body?.token;
-        const accessToken = req.headers?.["x-access-token"]
+        const accessToken = req.headers?.["x-access-token"] || req.cookies?.["x-access-token"]
         if (typeof accessToken !== "string") return res.status(401).json({
             message: "Access token missing",
             success: false
         })
 
-        let decoded;
+        let token_data;
 
         try {
-            decoded = jwt.verify(accessToken, ACCESS_TOKEN_SECRET);
+            token_data = await verify_access_token_v2(accessToken);
         } catch (err: any) {
             if (err.name === "TokenExpiredError") {
                 if (!refreshToken) {
@@ -51,16 +51,14 @@ export const authenticator = async (
             return;
         }
 
-        if (typeof decoded !== "object" || decoded === null) {
+        if (typeof token_data !== "object" || token_data === null) {
             return res.status(401).json({
                 message: "Invalid token payload",
                 success: false,
             });
         }
 
-        const decryptedData = await decryptForAccessToken(decoded.encryptedData)
-
-        const is_valid_session = await get_session_by_id(+decryptedData.session_id)
+        const is_valid_session = await get_session_by_id(+token_data.session_id)
 
         if (Array.isArray(is_valid_session) && is_valid_session.length > 0) {
             // const user_data_ = await users_model.fetchSingleUser({ user_id: decryptedData.user_id })
@@ -78,7 +76,7 @@ export const authenticator = async (
             // });
 
             req.data = {
-                ...decryptedData,
+                ...token_data,
                 "refresh-token": refreshToken,
                 "token": accessToken
                 // client_ip: ip
@@ -86,6 +84,7 @@ export const authenticator = async (
 
             next();
         } else {
+            console.log("Error: ", "Session is logout out")
             return res.status(401).json({
                 message: "Session is logout out",
                 success: false,

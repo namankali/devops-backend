@@ -8,6 +8,7 @@ export const isAdmin = (
 ) => {
     try {
         if (!req.data) {
+            console.log("Error: ", "Unauthorized: Missing user data")
             return res.status(401).json({
                 message: "Unauthorized: Missing user data",
                 success: false,

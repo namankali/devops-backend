@@ -63,7 +63,7 @@ export class Chats {
             try {
                 const py_msrv_result = await axios({
                     method: "post",
-                    url: `${process.env.PYTHON_MSRV}/ch/chat`,
+                    url: `${process.env.PYTHON_MSRV}/py/ch/chat`,
                     data: {
                         message: data.body.message,
                         history: [],
@@ -165,7 +165,6 @@ export class Chats {
                     updated_at: moment().format()
                 }
             ]
-            console.log("messages row", msgs_row)
 
             const insert_user_messaages = await insert_message(msgs_row)
 
@@ -190,7 +189,7 @@ export class Chats {
             try {
                 const py_msrv_result = await axios({
                     method: "post",
-                    url: `${PYTHON_MSRV}/ch/chat`,
+                    url: `${PYTHON_MSRV}/py/ch/chat`,
                     data: {
                         message: data.body.message,
                         history,
@@ -202,7 +201,6 @@ export class Chats {
                 })
 
                 aiResponse = py_msrv_result.data || {};
-                console.log("python resposne", aiResponse)
             } catch (error) {
                 console.log("Error: ", error)
                 await update_ai_run(ai_run_id, {

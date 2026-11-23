@@ -17,6 +17,7 @@ import actions from "./routes/actions"
 import webhook from "./routes/webhook"
 import chats from "./routes/chats"
 import kubernetes from "./routes/kubernetes"
+import repository from "./routes/repository"
 import ai from "./routes/ai"
 import { errorHandler } from "./middlewares/errorHandler"
 
@@ -51,6 +52,7 @@ app.use("/api/actions", actions)
 app.use("/api/chats", chats)
 app.use("/api/ai", ai)
 app.use("/api/kubernetes", kubernetes)
+app.use("/api/repo", repository)
 
 // ---------------- Disable caching ---------------- //
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -72,7 +74,7 @@ app.use(function (err: unknown, req: Request, res: Response, next: NextFunction)
     if (typeof err === "object" && err !== null && "status" in err) {
         status = (err as any).status
     }
-
+    console.log("error: ", err)
     res.status(status).json({
         success: true,
         message,

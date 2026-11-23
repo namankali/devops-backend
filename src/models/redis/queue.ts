@@ -7,6 +7,7 @@ import { insert_github_event } from "../pg/github_events"
 import { get_github_account_details, get_user_account_details, update_github_access_token } from "../pg/github"
 import { decryptGithubToken } from "../../helper/secret_functions"
 import { GITHUB_ENCRYPTION_KEY, PYTHON_MSRV, REDIS_HOST, REDIS_PASSWORD, REDIS_PORT, WEBHOOK_HOST } from "../../helper/configHelper"
+import { get_details_by_repository_id } from "../pg/repo_dep_targets"
 
 interface JobDataOrgWebhookCreation {
     github_account_id: number,
@@ -132,7 +133,7 @@ webhookQueue.process("create-webhook", async (job: Job<JobData>, done) => {
 
 webhookQueue.process("process-webhook", async (job: Job<any>, done) => {
     try {
-        const { deliveryId, event, payload, githubRepoId, sourceType } = job.data;
+        const { deliveryId, event, payload, githubRepoId, sourceType, user_id } = job.data;
 
         let repo = await get_repo(+githubRepoId);
 
@@ -191,6 +192,7 @@ webhookQueue.process("process-webhook", async (job: Job<any>, done) => {
                 {
                     repoDbId: repo.id,
                     githubRepoId,
+                    user_id,
                     runAttempt: payload.workflow_run.run_attempt,
                     owner: payload.repository.owner.login,
                     repo: payload.repository.name,
@@ -274,6 +276,7 @@ webhookQueue.process("process-failed-build", async (job: Job<any>, done) => {
             owner,
             repo,
             runId,
+            user_id,
             repoDbId,
             runNumber,
             runAttempt,
@@ -287,11 +290,14 @@ webhookQueue.process("process-failed-build", async (job: Job<any>, done) => {
             updated_at,
             conclusion,
         } = job.data;
-
-        // Get and decrypt the GitHub access token.
-        const account = await get_github_account_details({
-            id: githubAccountId,
-        });
+        console.log("job data", job.data)
+        const [account, cluster_service_details] = await Promise.all([
+            get_github_account_details({
+                id: githubAccountId,
+            }),
+            get_details_by_repository_id(repoDbId)
+        ])
+        console.log("cluster service details", cluster_service_details, "repo_id", repoDbId, repo)
 
         const token = decryptGithubToken(
             {
@@ -387,9 +393,10 @@ webhookQueue.process("process-failed-build", async (job: Job<any>, done) => {
         // Send ONE request to Python for the entire workflow run.
         try {
             const response = await axios.post(
-                `${PYTHON_MSRV}/rag/ingest-build-failure`,
+                `${PYTHON_MSRV}/py/rag/ingest-build-failure`,
                 {
                     repo_id: repoDbId,
+                    user_id,
                     repo_name: `${owner}/${repo}`,
                     run_id: runId,
                     run_number: runNumber,
@@ -403,7 +410,9 @@ webhookQueue.process("process-failed-build", async (job: Job<any>, done) => {
                     updated_at,
                     conclusion,
                     logs: combinedLogs,
-                    job_details
+                    job_details,
+                    cluster_id: cluster_service_details?.cluster_id || null,
+                    service_id: cluster_service_details?.service_id || null
                 }
             );
         } catch (error: any) {
@@ -430,135 +439,6 @@ webhookQueue.process("process-failed-build", async (job: Job<any>, done) => {
         done(error instanceof Error ? error : new Error(String(error)));
     }
 });
-
-
-
-// for jobs related to a CI/CD pipeline
-// webhookQueue.process("process-failed-build", async (job, done) => {
-//     try {
-//         console.log("[PROCESS-FAILED-BUILD ENTERED]", {
-//             pid: process.pid,
-//             jobId: job.id,
-//             runId: job.data.runId,
-//             repo: job.data.repo,
-//         });
-//         const { Octokit } = await import("@octokit/rest");
-
-//         const {
-//             owner,
-//             repo,
-//             runId,
-//             repoDbId,
-//             runNumber,
-//             runAttempt,
-//             githubAccountId,
-//             workflowName,
-//             branch,
-//             commitSha,
-//             htmlUrl,
-//             created_at,
-//             updated_at
-//         } = job.data;
-
-//         const account = await get_github_account_details({ id: githubAccountId });
-
-//         const token = decryptGithubToken({
-//             content: account.access_token,
-//             iv: account.iv,
-//             tag: account.tag,
-//         }, GITHUB_ENCRYPTION_KEY);
-
-//         const octokit = new Octokit({ auth: token });
-
-//         const jobsRes = await octokit.paginate(
-//             "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
-//             {
-//                 owner,
-//                 repo,
-//                 run_id: runId,
-//                 per_page: 100,
-//             }
-//         );
-
-
-
-//         const relevantJobs = jobsRes.filter(
-//             (j) =>
-//                 j.conclusion === "failure" ||
-//                 j.conclusion === "success" ||
-//                 j.conclusion === "skipped"
-//         );
-
-//         console.log("[RELEVANT JOBS]", {
-//             runId,
-//             count: relevantJobs.length,
-//             jobs: relevantJobs.map((j) => ({
-//                 id: j.id,
-//                 name: j.name,
-//                 conclusion: j.conclusion,
-//             })),
-//         });
-
-//         for (const failedJob of relevantJobs) {
-//             let logs = "";
-
-//             if (failedJob.conclusion !== "skipped") {
-//                 try {
-//                     const logsRes = await octokit.request(
-//                         "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
-//                         {
-//                             owner,
-//                             repo,
-//                             job_id: failedJob.id,
-//                         }
-//                     );
-
-//                     logs = String(logsRes.data);
-//                 } catch (error: any) {
-//                     console.warn("[JOB LOGS UNAVAILABLE]", {
-//                         jobId: failedJob.id,
-//                         conclusion: failedJob.conclusion,
-//                         status: error.status,
-//                         message: error.message,
-//                     });
-//                 }
-//             }
-
-//             console.log("[SENDING JOB TO PYTHON]", {
-//                 jobId: failedJob.id,
-//                 conclusion: failedJob.conclusion,
-//                 logsLength: logs.length,
-//             });
-
-//             await axios.post(`${PYTHON_MSRV}/rag/ingest-build-failure`, {
-//                 repo_id: repoDbId,
-//                 repo_name: `${owner}/${repo}`,
-//                 run_id: runId,
-//                 run_number: runNumber,
-//                 run_attempt: runAttempt,
-//                 job_id: failedJob.id,
-//                 job_name: failedJob.name,
-//                 workflow_name: workflowName,
-//                 branch,
-//                 commit_sha: commitSha,
-//                 html_url: htmlUrl,
-//                 logs: logs,
-//                 created_at,
-//                 updated_at,
-//                 conclusion: failedJob.conclusion
-//             });
-//         }
-
-//         done(null, true);
-//     } catch (error) {
-//         console.error("[PROCESS-FAILED-BUILD ERROR]", {
-//             pid: process.pid,
-//             jobId: job.id,
-//             error,
-//         });
-//         done(error as Error);
-//     }
-// });
 
 export {
     webhookQueue

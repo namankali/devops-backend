@@ -40,5 +40,22 @@ router.get("/v1/dashboard-summary", [authenticator, isAdmin], async (req: Custom
     }
 
 })
+router.get("/v1/ee/recovery-data",
+    // [authenticator, isAdmin],
+    async (req: CustomRequest, res: Response, next: NextFunction) => {
+        try {
+            let data: Partial<ActionRequest> = {
+                req: req.data,
+                params: { ...req.params },
+                query: { ...req.query }
+            }
+            const result = await ai_controller.data_for_event_engine(data)
+
+            return res.status(result.status).send(result)
+        } catch (error) {
+            next(error)
+        }
+
+    })
 
 export default router

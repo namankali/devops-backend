@@ -167,11 +167,9 @@ export class ActionController {
                         }
 
                         // enqueue webhook ONLY if not already exists
-                        console.log("checking webhooks ^^^^^^^^^^^^^^^^^^^^^^^^^")
                         const existingHook = await get_webhook_by_repo_id(savedRepo.id)
 
                         if (!existingHook) {
-                            console.log("enter non - existing hook")
                             await webhookQueue.add(
                                 "create-webhook",
                                 {
@@ -186,7 +184,6 @@ export class ActionController {
                                 }
                             )
                         }
-                        console.log("after existing hook")
                     }
 
                     page++
@@ -214,7 +211,6 @@ export class ActionController {
                 user_id: +data.req.user_id
             }
             const encrypt_github_token = encryptGithubToken(data.body.githubAccessToken, GITHUB_ENCRYPTION_KEY)
-            console.log("encrypt data", encrypt_github_token)
 
             const update_data = {
                 access_token: encrypt_github_token.content,
@@ -274,11 +270,6 @@ export class ActionController {
                 .filter(Boolean)
                 .map((id: string | number) => Number(id))
                 .filter((id: number) => !Number.isNaN(id));
-
-            console.log(
-                "requested repo IDs ->>",
-                requestedRepoIds
-            );
 
             if (requestedRepoIds.length === 0) {
                 throw new Error("No valid repository IDs were provided.");
@@ -463,7 +454,6 @@ export class ActionController {
 
     async github_alerts(data: any): Promise<ApiResponse<void>> {
         try {
-            console.log("data from controller", data)
             return new ResponseBuilder<void>()
                 .setSignature("AI-DEVOPS")
                 .success(undefined, "done")

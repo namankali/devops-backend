@@ -131,6 +131,14 @@ const GITHUB_ENCRYPTION_KEY = (() => {
     return key
 })()
 
+const ACCESS_TOKEN_ISSUER = (() => {
+    const issuer = process.env.ACCESS_TOKEN_ISSUER
+    if (!issuer) {
+        throw new Error("ACCESS_TOKEN_ISSUER is not configured");
+    }
+    return issuer
+})()
+
 export {
     ACCESS_TOKEN_SECRET,
     JWT_SECRET,
@@ -151,5 +159,6 @@ export {
     REDIS_HOST,
     REDIS_PORT,
     REDIS_PASSWORD,
-    WEBHOOK_HOST
+    WEBHOOK_HOST,
+    ACCESS_TOKEN_ISSUER
 }

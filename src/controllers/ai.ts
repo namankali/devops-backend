@@ -1,5 +1,5 @@
 import moment from "moment"
-import { data_for_ai_workflow, get_repo_build_status } from "../models/pg/github_events"
+import { data_for_ai_workflow, get_repo_build_status, get_workflow_runs_for_recovery } from "../models/pg/github_events"
 import { get_all_repos, get_repo_build_details_by_date, get_repo_by_name } from "../models/pg/repositories"
 import { GETAIWorflowRepos, GetAIWorkflow, GetAIWorkflowOutput } from "../utils/interfaces"
 import { ResponseBuilder } from "../utils/responseBuilder"
@@ -13,7 +13,6 @@ export class AIController {
 
     async fetch_workflow_logs(data: any): Promise<ApiResponse<GetAIWorkflowOutput[] | GETAIWorflowRepos[] | string[]>> {
         try {
-            console.log("incoming data", data)
             if (data.query.repos.toLowerCase() === "true") {
                 const repos_data = await get_all_repos(+data.req.user_id)
 
@@ -21,7 +20,6 @@ export class AIController {
                     .setSignature("AI-DEVOPS")
                     .success(repos_data, "Data for LLM")
             } else if (data.query.hasOwnProperty("repo_name") && data.query.repo_name.length > 0 && (!data.query.hasOwnProperty("start_date") || !data.query.start_date)) {
-                console.log("bull's eye", data.query.count, !!data.query.count)
                 const repo_details = await get_repo_build_status(
                     data.query?.repo_name,
                     data.query.branch_name || "",
@@ -46,7 +44,6 @@ export class AIController {
                     .success(repo_details, "Data for LLM")
             }
             else {
-                console.log("else is executing")
                 const db_result = await data_for_ai_workflow({
                     branch_name: data.branch ?? "main"
                 } as GetAIWorkflow)
@@ -94,18 +91,35 @@ export class AIController {
     async get_dashboard_summary(data: any): Promise<ApiResponse<any>> {
         try {
             const response = await axios.get(
-                `${PYTHON_MSRV}/ee/dashboard/summary`,
+                `${PYTHON_MSRV}/py/ee/dashboard/summary/${data.req.user_id}`,
                 {
                     headers: {
                         "x-access-token": data.req.token
-                    }
+                    },
                 }
             )
-            console.log("python response", response.data.data)
 
             return new ResponseBuilder<any>()
                 .setSignature("AI-DEVOPS")
                 .success(response.data.data, "Data for LLM")
+        } catch (error: any) {
+            console.error("GitHub error:", error?.response?.data || error)
+
+            throw throwError(
+                error?.response?.data?.message ||
+                error.message ||
+                "GitHub integration failed"
+            )
+        }
+    }
+
+    async data_for_event_engine(data: any): Promise<any> {
+        try {
+            const response = await get_workflow_runs_for_recovery()
+
+            return new ResponseBuilder<any>()
+                .setSignature("AI-DEVOPS")
+                .success(response, "Data for LLM")
         } catch (error: any) {
             console.error("GitHub error:", error?.response?.data || error)
 

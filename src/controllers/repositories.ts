@@ -190,7 +190,6 @@ export class RepositoriesController {
                                 }
                             }
                         )
-                        // console.log("PRRES-------- ", prRes)
                         return {
                             ...repo,
                             open_pr_count: prRes.data.length,
@@ -235,7 +234,6 @@ export class RepositoriesController {
         provider = provider.toLowerCase()
 
         const providerResult = await this.calculateProviderAvailability(provider, kubernetesServices)
-        // console.log("provider result", providerResult)
 
 
         const modelResult = await this.calculateModelAvailability(
@@ -401,7 +399,6 @@ export class RepositoriesController {
                     };
 
                 } catch (error: any) {
-                    console.log("12")
                     return {
                         score: 0,
                         available: false,

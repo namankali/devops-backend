@@ -2,7 +2,7 @@ import { verifyGithubSignature } from "../helper/secret_functions"
 import { ApiResponse } from "../utils/types"
 import { throwError } from "./common"
 import { ResponseBuilder } from "../utils/responseBuilder"
-import { get_repo } from "../models/pg/repositories"
+import { get_repo, get_user_id_by_repo_id } from "../models/pg/repositories"
 import { check_delivery, insert_github_event } from "../models/pg/github_events"
 import { webhookQueue } from "../models/redis/queue"
 
@@ -40,8 +40,6 @@ export class WebhookController {
             const alreadyPresent = await check_delivery(deliveryId, sourceType)
 
             if (alreadyPresent) {
-                console.log("Duplicate webhook skipped: ", deliveryId)
-
                 return new ResponseBuilder<void>()
                     .setSignature("AI-DEVOPS")
                     .success(undefined, "Duplicate event skipped", 200)
@@ -51,13 +49,13 @@ export class WebhookController {
             const event = data.headers["x-github-event"] as string
 
             const githubRepoId = payload.repository?.id
-            console.log("hi")
             if (!githubRepoId) {
                 return new ResponseBuilder<void>()
                     .setSignature("AI-DEVOPS")
                     .success(undefined, "No repo in payload", 200)
             }
-
+            const user_data = await get_user_id_by_repo_id(githubRepoId)
+            const user_id = user_data[0].user_id
             await webhookQueue.add(
                 "process-webhook",
                 {
@@ -65,7 +63,8 @@ export class WebhookController {
                     event,
                     payload,
                     githubRepoId,
-                    sourceType
+                    sourceType,
+                    user_id
                 },
                 {
                     jobId: deliveryId, // prevents duplicate jobs
@@ -117,8 +116,6 @@ export class WebhookController {
             const alreadyPresent = await check_delivery(deliveryId, sourceType)
 
             if (alreadyPresent) {
-                console.log("Duplicate webhook skipped: ", deliveryId)
-
                 return new ResponseBuilder<void>()
                     .setSignature("AI-DEVOPS")
                     .success(undefined, "Duplicate event skipped", 200)
@@ -135,6 +132,9 @@ export class WebhookController {
                     .success(undefined, "No repo in payload", 200)
             }
 
+            const user_data = await get_user_id_by_repo_id(githubRepoId)
+            const user_id = user_data[0].user_id
+
             await webhookQueue.add(
                 "process-webhook",
                 {
@@ -142,7 +142,8 @@ export class WebhookController {
                     event,
                     payload,
                     githubRepoId,
-                    sourceType
+                    sourceType,
+                    user_id
                 },
                 {
                     jobId: deliveryId, // prevents duplicate jobs

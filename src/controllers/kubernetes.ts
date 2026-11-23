@@ -9,7 +9,7 @@ import { KubernetesServices } from "../services/kubernetes.service";
 import { DaemonSetsDetails, DefaultClusterData, DeploymentDetails, EventDetails, GetInfoDaemonSets, GetInfoKubernetesAPI, GetInfoKubernetesDeployments, GetInfoKubernetesPods, GetInfoNamespaces, GetInfoReplicaSets, GetInfoServices, IngressDetails, namespaceDetails, PodDetails, ReplicaSetsDetails, SecretDetails, ServiceDetails } from "../utils/interfaces";
 
 // Models
-import { cluster_id_by_other_details, cluster_id_by_user_id, default_cluster_data, fetch_credential, fetch_credential_by_cluster_id, fetch_environments, fetch_provider_environment, fetch_registered_clusters, insert_cluster_data } from "../models/pg/clusters"
+import { cluster_id_by_other_details, cluster_id_by_user_id, default_cluster_data, fetch_credential, fetch_credential_by_cluster_id, fetch_environments, fetch_provider_environment, fetch_registered_clusters, fetch_registered_clusters_al_users, insert_cluster_data } from "../models/pg/clusters"
 
 // helpers
 import { GeneralHelper } from "../helper/general_heplers";
@@ -206,26 +206,36 @@ export class Kubernetes {
 
     async getDependencyTopology(data: any): Promise<ApiResponse<void>> {
         try {
-            let cluster_info
-            if (data.hasOwnProperty("provider") && data.provider && data.hasOwnProperty("environment") && data.environment) {
-                cluster_info = await cluster_id_by_other_details(data.req.user_id, data.provider, data.environment)
-            } else {
-                cluster_info = await cluster_id_by_user_id(data.req.user_id)
+            let clusters_info = await fetch_registered_clusters_al_users()
+            if (!clusters_info.length) {
+                throw new Error("No Kubernetes clusters found related to user");
             }
 
-            if (!cluster_info.length) {
-                throw new Error("No Kubernetes cluster found");
-            }
+            let final_data: any = {}
+            for (let user_data of clusters_info) {
+                const user_id = user_data.id
+                final_data[user_id] = {}
+                const clusters_id = user_data.cluster_id
+                for (let cluster_id of clusters_id) {
+                    try {
+                        const kc = await this.clusterConnectionService.connect(cluster_id);
+                        const kubernetesServices = new KubernetesServices(kc);
+                        const topology_data = await kubernetesServices.getDependencyTopology();
 
-            const kc = await this.clusterConnectionService.connect(
-                cluster_info[0]?.cluster_id
-            )
-            const kubernetesServices = new KubernetesServices(kc)
-            const topology_data = await kubernetesServices.getDependencyTopology()
+                        final_data[user_id][cluster_id] = topology_data;
+                    } catch (error: any) {
+                        console.error(
+                            `Failed to fetch topology for cluster ${cluster_id}:`,
+                            error.message
+                        );
+                        continue;
+                    }
+                }
+            }
 
             return new ResponseBuilder<any>()
                 .setSignature("AI-DEVOPS")
-                .success(topology_data, "Signed up successfully", 200);
+                .success(final_data, "Signed up successfully", 200);
         } catch (error: any) {
             console.log(error.message)
             throw throwError(error.message ?? "Something went wrong");
@@ -398,7 +408,6 @@ export class Kubernetes {
                 sortedData = this.sortDeploymentDetails(response.body)
             } else if (data.hasOwnProperty("type") && data.type === "replicaSets") {
                 const response = await kubernetesServices.getReplicaSetDetails(data.name, data.namespace)
-                console.log("response", response)
                 sortedData = this.sortReplicaSetDetails(response.body)
             }
             else if (data.hasOwnProperty("type") && data.type === "daemonSets") {
@@ -453,7 +462,6 @@ export class Kubernetes {
 
     async getEvents(data: any): Promise<ApiResponse<EventDetails[]>> {
         try {
-            console.log("get incoming controller data", data)
             let cluster_data = []
             if (data.query.provider && data.query.env) {
                 cluster_data = await cluster_id_by_other_details(

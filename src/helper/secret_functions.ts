@@ -1,11 +1,27 @@
 import crypto from "crypto"
+import { readFileSync } from "node:fs"
+import { createPrivateKey, createPublicKey } from "node:crypto"
 import jwt from "jsonwebtoken"
 import bcrypt from "bcrypt"
-import { ACCESS_TOKEN_EXPIRES_IN, ACCESS_TOKEN_SECRET, ENCRYPTION_ALGO, ENCRYPTION_IV, ENCRYPTION_SECRET, GITHUB_ENCRYPTION_ALGO, JWT_EXPIRES_IN, JWT_SECRET, PEPPER, SALT_ROUNDS } from "./configHelper"
-import { AccessTokenData, GithubTokenEncryptedData, RefreshToken } from "../utils/interfaces"
+import { ACCESS_TOKEN_EXPIRES_IN, ACCESS_TOKEN_ISSUER, ACCESS_TOKEN_SECRET, ENCRYPTION_ALGO, ENCRYPTION_IV, ENCRYPTION_SECRET, GITHUB_ENCRYPTION_ALGO, JWT_EXPIRES_IN, JWT_SECRET, PEPPER, SALT_ROUNDS } from "./configHelper"
+import { AccessTokenData, GithubTokenEncryptedData, RefreshToken, AccessTokenPayload } from "../utils/interfaces"
 
 const IV_LENGTH = 12;
 const key = crypto.randomBytes(32)
+
+const privateKeyPath = process.env.RSA_PRIVATE_KEY_PATH;
+const publicKeyPath = process.env.RSA_PUBLIC_KEY_PATH;
+
+if (!privateKeyPath || !publicKeyPath) {
+    throw new Error("RSA keys are not configured")
+}
+
+const private_key = createPrivateKey(
+    readFileSync(privateKeyPath, "utf8")
+)
+const public_key = createPublicKey(
+    readFileSync(publicKeyPath, "utf8")
+)
 
 function encryptGithubToken(text: string, key: Buffer) {
     const iv = crypto.randomBytes(IV_LENGTH);
@@ -75,7 +91,7 @@ const decryptForAccessToken = async (encryptedData: string) => {
 
     let decryptedData = decipher.update(encryptedData, 'hex', 'utf-8');
     decryptedData += decipher.final('utf-8');
-    
+
     return JSON.parse(decryptedData);
 }
 
@@ -195,19 +211,62 @@ const encryptForAccessToken = async (data: AccessTokenData) => {
     return encryptedCipher
 }
 
-const generateAccessToken = async (data: AccessTokenData) => {
-    const jwt = require('jsonwebtoken');
+// const generateAccessToken = async (data: AccessTokenData) => {
+//     const jwt = require('jsonwebtoken');
 
-    const encryptedData = await encryptForAccessToken(data)
+//     const encryptedData = await encryptForAccessToken(data)
+//     const token = jwt.sign(
+//         {
+//             encryptedData: encryptedData
+//         },
+//         ACCESS_TOKEN_SECRET,
+//         {
+//             expiresIn: ACCESS_TOKEN_EXPIRES_IN
+//         })
+//     return token
+// }
+
+const generateAccessToken_v2 = async (data: AccessTokenData) => {
+    const payload: AccessTokenPayload = {
+        sub: String(data.user_id),
+        // iss: "ai-devops-auth-service",
+        email: data.email,
+        role: data.role,
+        username: data.username,
+        session_id: data.session_id
+    };
     const token = jwt.sign(
+        payload,
+        private_key,
         {
-            encryptedData: encryptedData
+            "algorithm": "RS256",
+            "expiresIn": ACCESS_TOKEN_EXPIRES_IN,
+            "issuer": ACCESS_TOKEN_ISSUER
         },
-        ACCESS_TOKEN_SECRET,
-        {
-            expiresIn: ACCESS_TOKEN_EXPIRES_IN
-        })
+    )
     return token
+}
+
+const verify_access_token_v2 = async (access_token: string) => {
+    const token_data = jwt.verify(
+        access_token,
+        public_key,
+        {
+            algorithms: ["RS256"],
+            issuer: ACCESS_TOKEN_ISSUER
+        }
+    )
+    if (!isAccessTokenData(token_data)) {
+        throw new Error("Invalid access token payload");
+    }
+
+    return {
+        user_id: token_data.sub,
+        email: token_data.email,
+        role: token_data.role,
+        username: token_data.username,
+        session_id: token_data.session_id
+    };
 }
 
 function verifyGithubSignature(
@@ -224,14 +283,29 @@ function verifyGithubSignature(
     )
 }
 
+function isAccessTokenData(
+    payload: string | jwt.JwtPayload
+): payload is jwt.JwtPayload & AccessTokenData {
+    return (
+        typeof payload === "object" &&
+        payload !== null &&
+        typeof payload.sub === "string" &&
+        typeof payload.email === "string" &&
+        typeof payload.role === "string" &&
+        typeof payload.username === "string" &&
+        typeof payload.session_id === "number"
+    );
+}
+
 export {
     encryptGithubToken,
     decryptGithubToken,
-    generateAccessToken,
+    generateAccessToken_v2,
     decryptForAccessToken,
     hashPassword,
     isValidPassword,
     refreshToken,
     verifyGithubSignature,
-    decryptForRefreshToken
+    decryptForRefreshToken,
+    verify_access_token_v2
 }

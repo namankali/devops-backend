@@ -38,9 +38,28 @@ export class KubernetesServices {
         this.customObjectsApi = this.kc.makeApiClient(k8s.CustomObjectsApi)
     }
 
+    private async withTimeout<T>(
+        request: Promise<T>,
+        timeoutMS = 5000): Promise<T> {
+        let timeoutId: ReturnType<typeof setTimeout>
+
+        try {
+            return await Promise.race([
+                request,
+                new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(() => {
+                        reject(new Error(`Kubernetes API request timed out after ${timeoutMS}ms`))
+                    }, timeoutMS)
+                })
+            ])
+        } finally {
+            clearTimeout(timeoutId!)
+        }
+    }
+
     async getDependencyTopology(): Promise<Record<string, any>> {
         try {
-            const response = await this.coreApi.listServiceForAllNamespaces()
+            const response = await this.withTimeout(this.coreApi.listServiceForAllNamespaces())
             const services: DependencyTopologyService[] = []
             const dependencies: DependencyTopologyEdge[] = []
             const serviceIds = new Set<String>()
@@ -48,7 +67,6 @@ export class KubernetesServices {
 
             for (const service of response.body.items) {
                 const name = service.metadata?.name
-                console.log("service name", name)
                 const namespace = service.metadata?.namespace
 
                 if (!name || !namespace) continue
@@ -107,7 +125,7 @@ export class KubernetesServices {
                     });
                 }
             }
-            
+
             // Every declared dependency must refer to a Service in this cluster snapshot.
             for (const edge of dependencies) {
                 if (!serviceIds.has(edge.dependency_service_id)) {
@@ -246,8 +264,8 @@ export class KubernetesServices {
     async getServices(namespace: string = "default"): Promise<GetInfoServices[]> {
 
         const response = namespace === "all"
-            ? await this.coreApi.listServiceForAllNamespaces()
-            : await this.coreApi.listNamespacedService(namespace)
+            ? await this.withTimeout(this.coreApi.listServiceForAllNamespaces())
+            : await this.withTimeout(this.coreApi.listNamespacedService(namespace))
 
         return Promise.all(
             response.body.items.map(async (obj) => {

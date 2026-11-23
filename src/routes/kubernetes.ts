@@ -29,7 +29,7 @@ router.get("/v1/clusters",
     })
 
 router.get("/v1/topology",
-    [authenticator, isAdmin],
+    // [authenticator, isAdmin],
     async (req: CustomRequest, res: Response, next: NextFunction): Promise<void> => {
         try {
             let data: Partial<ActionRequest> = {

@@ -66,7 +66,6 @@ const fetch_credential_by_cluster_id = async (cluster_id: number) => {
 
 const cluster_id_by_user_id = async (user_id: number, provider?: string, display_name?: string, env?: string) => {
     try {
-        console.log("display_name", display_name)
         let query = db.select([
             `${table}.id as cluster_id`,
             `${table}.display_name`,
@@ -86,6 +85,20 @@ const cluster_id_by_user_id = async (user_id: number, provider?: string, display
         if (!provider && !display_name && !env) {
             query = query.andWhere("is_default", true)
         }
+
+        return await query
+    } catch (error) {
+        throw error
+    }
+}
+
+const cluster_data_by_user_id = async (user_id: number) => {
+    try {
+        const query = db.select([
+            `${table}.id`,
+            `${table}.display_name`,
+            `${table}.environment`,
+        ]).from(table).where('user_id', user_id)
 
         return await query
     } catch (error) {
@@ -189,6 +202,31 @@ const fetch_registered_clusters = async (user_id: number) => {
     }
 }
 
+const fetch_registered_clusters_al_users = async (): Promise<any> => {
+    try {
+        const query = db.raw(`
+               select 
+                   u.id,
+                   ARRAY_AGG(ci.cluster_id) as cluster_id
+               from users as u
+               LEFT JOIN LATERAL(
+                   select 
+                       id as cluster_id
+                   from clusters as c
+                   where c.user_id = u.id
+                   )as ci on TRUE
+               where u.role = 'admin'
+               and u.is_active = 'true'
+               group by u.id
+           `)
+
+        const result = await query
+        return result.rows
+    } catch (error) {
+        throw error
+    }
+}
+
 export {
     fetch_credential,
     insert_cluster_data,
@@ -198,5 +236,7 @@ export {
     fetch_environments,
     default_cluster_data,
     cluster_id_by_other_details,
-    fetch_registered_clusters
+    fetch_registered_clusters,
+    fetch_registered_clusters_al_users,
+    cluster_data_by_user_id
 }

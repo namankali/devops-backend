@@ -1,6 +1,6 @@
 import moment from "moment";
 import jwt from "jsonwebtoken"
-import { decryptForAccessToken, decryptForRefreshToken, generateAccessToken, hashPassword, isValidPassword, refreshToken } from "../helper/secret_functions";
+import { decryptForAccessToken, decryptForRefreshToken, generateAccessToken_v2, hashPassword, isValidPassword, refreshToken, verify_access_token_v2 } from "../helper/secret_functions";
 import { fetch_single_user_by_email, insert_user, profile } from "../models/pg/users";
 import { LoginResponseType, Logout, Signin, UserProfile, UserSignup } from "../utils/interfaces";
 import { ResponseBuilder } from "../utils/responseBuilder";
@@ -98,7 +98,7 @@ export class UserController {
                     session_id: session_result.id
                 }
 
-                const accessToken = await generateAccessToken(accessTokenData)
+                const accessToken = await generateAccessToken_v2(accessTokenData)
 
                 const response_data = {
                     refresh_token,
@@ -157,7 +157,6 @@ export class UserController {
 
     async refresh(data: any): Promise<ApiResponse<Record<string, any>>> {
         try {
-            console.log("refresh token", data)
             const refreshToken = data.req?.["refresh-token"] || data.token;
 
             if (!refreshToken) {
@@ -166,10 +165,10 @@ export class UserController {
                     .success(undefined, "Refresh token missing", 401);
             }
 
-            let decoded: any;
+            let token_data: any;
 
             try {
-                decoded = jwt.verify(refreshToken, JWT_SECRET);
+                token_data = verify_access_token_v2(refreshToken);
             } catch (err: any) {
 
                 if (err.name === "TokenExpiredError") {
@@ -186,7 +185,6 @@ export class UserController {
                     .success(undefined, "Refresh token invalid", 401);
             }
 
-            const decrypted = await decryptForRefreshToken(decoded.encryptedData);
 
             const session = await findByRefreshToken(refreshToken);
 
@@ -195,8 +193,7 @@ export class UserController {
                     .setSignature("AI-DEVOPS")
                     .success(undefined, "Session inactive or not found", 401);
             }
-            console.log("decrypted refresh token data", decrypted)
-            const newAccessToken = await generateAccessToken({ ...decrypted, "session_id": session?.[0].id });
+            const newAccessToken = await generateAccessToken_v2({ ...token_data, "session_id": session?.[0].id });
 
             return new ResponseBuilder<Record<string, any>>()
                 .setSignature("AI-DEVOPS")

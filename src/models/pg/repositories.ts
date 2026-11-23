@@ -23,7 +23,6 @@ const get_repo = async (github_repo_id: number) => {
 
 const get_repo_by_name = async (repo_name: string) => {
     try {
-        console.log("repo_name", repo_name)
         const query = db.raw(`
               SELECT
                 id,
@@ -179,6 +178,7 @@ const get_all_repos = async (user_id: number) => {
     try {
         let query = db.raw(`
                 SELECT
+                    id as repository_id,
                     github_repo_id,
                     name as repo_name,
                     full_name as repo_fullname,

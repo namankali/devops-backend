@@ -1,7 +1,8 @@
 import { Request } from "express"
 interface CustomRequest extends Request {
     cookies: {
-        "refresh-token": string
+        "refresh-token": string,
+        "x-access-token": string
     },
     "data"?: {
         [key: string]: any
@@ -14,6 +15,15 @@ interface AccessTokenData {
     email: string,
     role: string,
     username: string
+    session_id: number
+}
+
+interface AccessTokenPayload {
+    // iss: string,
+    sub: string,
+    email: string,
+    role: string,
+    username: string,
     session_id: number
 }
 
@@ -472,5 +482,6 @@ export {
     UserProfile,
     RegisteredRepos,
     AIResponse,
-    AIHealthResult
+    AIHealthResult,
+    AccessTokenPayload
 }

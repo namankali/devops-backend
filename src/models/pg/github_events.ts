@@ -119,7 +119,7 @@ const branch_build_info_query = async () => {
                     END as state,
                     (payload -> 'workflow_run' ->> 'status') as status
                 from github_events
-                where event_type = 'workflow_run' and (payload -> 'workflow_run' ->> 'head_branch') = 'main'
+                where event_type = 'workflow_run' and (payload -> 'workflow_run' ->> 'head_branch') in ('main', 'development')
                 order by (payload -> 'workflow_run' ->> 'id'), (payload -> 'workflow_run' ->> 'updated_at') desc
             `)
         const result = await query
@@ -191,7 +191,6 @@ const data_for_ai_workflow = async (data: GetAIWorkflow): Promise<GetAIWorkflowO
 
 const get_repo_build_status = async (repo_name: string | string[], branch_name: string = "", count: boolean = false, build: string = "total") => {
     try {
-        console.log("repo_name", repo_name, "branch_name", branch_name, "count", count)
         let query;
         const __query_ = Array.isArray(repo_name)
             ? `WHERE payload->'repository'->>'name' in (${repo_name.map((repo) => `'${repo}'`)})`
@@ -333,6 +332,173 @@ const build_success_rate_query = async () => {
     }
 };
 
+const get_workflow_runs_for_recovery = async (
+    windowHours: number = 2
+) => {
+    if (!Number.isInteger(windowHours) || windowHours <= 0) {
+        throw new Error("windowHours must be a positive integer");
+    }
+
+    const query = db.raw(
+        `
+        WITH completed_runs AS (
+            SELECT DISTINCT ON (
+                ge.repository_id,
+                ge.payload -> 'workflow_run' ->> 'id',
+                COALESCE(
+                    ge.payload -> 'workflow_run' ->> 'run_attempt',
+                    '1'
+                )
+            )
+                ge.repository_id AS repo_id,
+
+                COALESCE(
+                    ge.payload -> 'repository' ->> 'full_name',
+                    ge.payload -> 'repository' ->> 'name'
+                ) AS repo_name,
+
+                (ge.payload -> 'workflow_run' ->> 'id')::BIGINT
+                    AS run_id,
+
+                COALESCE(
+                    NULLIF(
+                        ge.payload -> 'workflow_run' ->> 'run_attempt',
+                        ''
+                    )::INTEGER,
+                    1
+                ) AS run_attempt,
+
+                COALESCE(
+                    NULLIF(
+                        ge.payload -> 'workflow_run' ->> 'workflow_id',
+                        ''
+                    )::BIGINT,
+                    NULLIF(
+                        ge.payload -> 'workflow' ->> 'id',
+                        ''
+                    )::BIGINT
+                ) AS workflow_id,
+
+                (ge.payload -> 'workflow_run' ->> 'run_number')::INTEGER
+                    AS run_number,
+
+                COALESCE(
+                    ge.payload -> 'workflow_run' ->> 'name',
+                    ge.payload -> 'workflow' ->> 'name'
+                ) AS workflow_name,
+
+                ge.payload -> 'workflow_run' ->> 'status'
+                    AS run_status,
+
+                ge.payload -> 'workflow_run' ->> 'conclusion'
+                    AS conclusion,
+
+                ge.payload -> 'workflow_run' ->> 'created_at'
+                    AS created_at,
+
+                ge.payload -> 'workflow_run' ->> 'run_started_at'
+                    AS run_started_at,
+
+                ge.payload -> 'workflow_run' ->> 'updated_at'
+                    AS completed_at,
+
+                ge.payload -> 'workflow_run' ->> 'head_branch'
+                    AS branch,
+
+                ge.payload -> 'workflow_run' ->> 'head_sha'
+                    AS commit_sha,
+
+                ge.payload -> 'workflow_run' ->> 'html_url'
+                    AS html_url,
+
+                ge.delivery_id
+
+            FROM github_events AS ge
+
+            WHERE ge.event_type = 'workflow_run'
+              AND ge.payload ->> 'action' = 'completed'
+              AND ge.payload -> 'workflow_run' ->> 'status' = 'completed'
+              AND NULLIF(
+                  ge.payload -> 'workflow_run' ->> 'updated_at',
+                  ''
+              ) IS NOT NULL
+
+              AND (
+                  ge.payload -> 'workflow_run' ->> 'updated_at'
+              )::TIMESTAMPTZ >=
+                  NOW() - (?::INTEGER * INTERVAL '1 hour')
+
+            ORDER BY
+                ge.repository_id,
+                ge.payload -> 'workflow_run' ->> 'id',
+                COALESCE(
+                    ge.payload -> 'workflow_run' ->> 'run_attempt',
+                    '1'
+                ),
+                (
+                    ge.payload -> 'workflow_run' ->> 'updated_at'
+                )::TIMESTAMPTZ DESC,
+                ge.delivery_id DESC
+        )
+
+        SELECT
+            repo_id,
+            repo_name,
+            run_id,
+            run_attempt,
+            workflow_id,
+            run_number,
+            workflow_name,
+            run_status,
+            conclusion,
+            created_at,
+            run_started_at,
+            completed_at,
+
+            EXTRACT(
+                EPOCH FROM (
+                    NULLIF(run_started_at, '')::TIMESTAMPTZ
+                    - NULLIF(run_started_at, '')::TIMESTAMPTZ
+                )
+            ) AS unused_duration_check,
+
+            CASE
+                WHEN NULLIF(run_started_at, '') IS NOT NULL
+                THEN EXTRACT(
+                    EPOCH FROM (
+                        completed_at::TIMESTAMPTZ
+                        - run_started_at::TIMESTAMPTZ
+                    )
+                )::DOUBLE PRECISION
+                ELSE NULL
+            END AS duration,
+
+            EXTRACT(
+                EPOCH FROM completed_at::TIMESTAMPTZ
+            )::DOUBLE PRECISION AS timestamp,
+
+            branch,
+            commit_sha,
+            html_url,
+            ga.user_id
+
+        FROM completed_runs
+        LEFT JOIN LATERAL (
+            select user_id from github_accounts 
+            where id = (
+                select github_account_id from repositories
+                where id = completed_runs.repo_id
+            )
+        ) as ga on TRUE
+        ORDER BY completed_at::TIMESTAMPTZ ASC
+        `,
+        [windowHours]
+    );
+
+    const result = await query;
+    return result.rows;
+};
+
 
 export {
     insert_github_event,
@@ -343,5 +509,6 @@ export {
     build_duration_by_date,
     data_for_ai_workflow,
     get_repo_build_status,
-    build_success_rate_query
+    build_success_rate_query,
+    get_workflow_runs_for_recovery
 }
