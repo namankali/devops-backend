@@ -85,7 +85,6 @@ export class KubernetesServices {
                 if (!declared_dependency) continue
 
                 for (const entry of declared_dependency.split(",")) {
-                    console.log("check entry", entry)
                     const reference = entry.trim()
 
                     if (!reference) continue
