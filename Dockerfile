@@ -12,7 +12,7 @@ RUN npm run build
 
 
 # Production Stage
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
@@ -23,6 +23,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/knexfile.js ./knexfile.js
 COPY --from=builder /app/src/migrations ./migrations
+COPY --from=builder /app/ecosystem.config.cjs ./ecosystem.config.cjs
 
 # Cretate user in order to ROOT user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
@@ -32,4 +33,5 @@ USER appuser
 
 EXPOSE 3001
 
-CMD ["node", "dist/liver/bin.js"]
+# CMD ["node", "dist/liver/bin.js"]
+CMD [ "./node_modules/.bin/pm2-runtime", "start", "ecosystem.config.cjs" ]
