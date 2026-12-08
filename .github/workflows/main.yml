@@ -37,6 +37,27 @@ jobs:
       - name: Dependency Security Audit
         run: npm audit --audit-level=high || true
 
+  secret-scanning:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+
   aws-auth-test:
     name: AWS OIDC Authentication
     runs-on: ubuntu-latest
