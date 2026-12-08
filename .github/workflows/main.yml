@@ -119,6 +119,7 @@ jobs:
         env:
           IMAGE_TAG: ${{ github.sha }}
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          BRANCH_NAME: ${{github.ref_name}}
         run: |
           DOCKERHUB_IMAGE="namankali/devops-backend:${IMAGE_TAG}"
           ECR_IMAGE="${ECR_REGISTRY}/devops-backend:${IMAGE_TAG}"
