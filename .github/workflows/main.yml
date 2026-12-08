@@ -1,4 +1,3 @@
----
 
 name: AI-DEVOPS Backend
 
@@ -8,15 +7,19 @@ on:
       - main
       - development
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build
+    name: Build and Test
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-      - name: Setup Node
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -25,55 +28,119 @@ jobs:
       - name: Install Dependencies
         run: npm install
 
-      - name: Run Lint if-present
+      - name: Run Lint
         run: npm run lint --if-present
 
-      - name: Run test (if present)
+      - name: Run Tests
         run: npm run test --if-present
 
-      - name: Dependency security audit
-        run: npm audit --audit-level=high || true
+      - name: Dependency Security Audit
+        run: npm audit --audit-level=high
 
-  docker-build-scan-push:
-    name: Docker build, scan and push
+  aws-auth-test:
+    name: AWS OIDC Authentication
     runs-on: ubuntu-latest
-    needs: build
+
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
-      - name: Checkout repository
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+  docker-build-scan-push:
+    name: Docker Build, Scan and Push
+    runs-on: ubuntu-latest
+
+    needs:
+      - build
+      - aws-auth-test
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Build one AMD64 image and load it into local Docker
+      - name: Build Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: devops-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Fail the pipeline for detected HIGH/CRITICAL vulnerabilities
+      - name: Scan Docker Image with Trivy
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: devops-backend:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      # Authenticate with Docker Hub
       - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
-          username: ${{secrets.DOCKER_USERNAME}}
-          password: ${{secrets.DOCKER_PASSWORD}}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build docker image(local)
-        run: docker buildx build --load -t devops-backend:latest .
-
-      - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@0.35.0
+      # Authenticate with AWS using GitHub OIDC
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-            image-ref: devops-backend:latest
-            format: table
-            severity: HIGH,CRITICAL
-            ignore-unfixed: true
-            exit-code: '0'
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
-      - name: Build and push image
-        run: >-
-          docker buildx build --platform linux/amd64,linux/arm64 -t \
-          namankali/devops-backend:latest --push .
+      # Authenticate with Amazon ECR
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # Push the same locally built image to both registries
+      - name: Push Image to Docker Hub and Amazon ECR
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          DOCKERHUB_IMAGE="namankali/devops-backend:${IMAGE_TAG}"
+          ECR_IMAGE="${ECR_REGISTRY}/devops-backend:${IMAGE_TAG}"
+
+          docker tag "devops-backend:${IMAGE_TAG}" "${DOCKERHUB_IMAGE}"
+          docker tag "devops-backend:${IMAGE_TAG}" "${ECR_IMAGE}"
+
+          docker push "${DOCKERHUB_IMAGE}"
+          docker push "${ECR_IMAGE}"
 
   deploy:
-    name: Deploy to kubernetes
+    name: Deploy to Kubernetes
     runs-on: ubuntu-latest
     needs: docker-build-scan-push
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
-      - name: Placeholder
-        run: echo "Deploy step coming soon"
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
