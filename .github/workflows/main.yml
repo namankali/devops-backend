@@ -123,11 +123,22 @@ jobs:
           DOCKERHUB_IMAGE="namankali/devops-backend:${IMAGE_TAG}"
           ECR_IMAGE="${ECR_REGISTRY}/devops-backend:${IMAGE_TAG}"
 
-          docker tag "devops-backend:${IMAGE_TAG}" "${DOCKERHUB_IMAGE}"
-          docker tag "devops-backend:${IMAGE_TAG}" "${ECR_IMAGE}"
+          if [ "$BRANCH_NAME" = "main" ]; then
+            BRANCH_TAG="latest"
+          elif [ "$BRANCH_NAME" = "development" ]; then
+            BRANCH_TAG="development"
+          else
+            echo "Unsupported branch: $BRANCH_NAME"
+            exit 1
+          fi
 
-          docker push "${DOCKERHUB_IMAGE}"
-          docker push "${ECR_IMAGE}"
+          for IMAGE in "$DOCKERHUB_IMAGE" "$ECR_IMAGE"; do
+            docker tag "devops-backend:${IMAGE_TAG}" "${IMAGE}:${IMAGE_TAG}"
+            docker tag "devops-backend:${IMAGE_TAG}" "${IMAGE}:${BRANCH_TAG}"
+
+            docker push "${IMAGE}:${IMAGE_TAG}"
+            docker push "${IMAGE}:${BRANCH_TAG}"
+          done
 
   deploy:
     name: Deploy to Kubernetes
