@@ -19,6 +19,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
+# TEMPORARY: Introduce an OS package version vulnerable to CVE-2026-107493
+RUN apk add --no-cache \
+    --repository https://mirror.latigo.net/alpine/v3.25/main \
+    libcrypto3=3.5.9-r1 \
+    libssl3=3.5.9-r1
+
 # Copy compiled app
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/knexfile.js ./knexfile.js
