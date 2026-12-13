@@ -27,8 +27,6 @@ app.use(cors({
     credentials: true
 }))
 
-app.use("/api/webhook", webhook)
-
 app.use(express.json())
 app.use(compression())
 app.use(express.urlencoded({ extended: true }))
@@ -53,6 +51,7 @@ app.use("/api/chats", chats)
 app.use("/api/ai", ai)
 app.use("/api/kubernetes", kubernetes)
 app.use("/api/repo", repository)
+app.use("/api/webhook", webhook)
 
 // ---------------- Disable caching ---------------- //
 app.use((req: Request, res: Response, next: NextFunction) => {
