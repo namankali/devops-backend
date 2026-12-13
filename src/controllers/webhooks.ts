@@ -167,7 +167,7 @@ export class WebhookController {
 
     async lambda_webhook(data: any): Promise<ApiResponse<void>> {
         try {
-            console.log("lambda data", data)
+            console.log("lambda data", data.body.toString("utf-8"))
             return new ResponseBuilder<void>()
                 .setSignature("AI-DEVOPS")
                 .success(undefined, "Lambda Webhook accepted", 200)
