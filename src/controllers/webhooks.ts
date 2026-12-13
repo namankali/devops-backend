@@ -164,4 +164,20 @@ export class WebhookController {
             )
         }
     }
+
+    async lambda_webhook(data: any): Promise<ApiResponse<void>> {
+        try {
+            console.log("lambda data", data)
+            return new ResponseBuilder<void>()
+                .setSignature("AI-DEVOPS")
+                .success(undefined, "Lambda Webhook accepted", 200)
+        } catch (error: any) {
+            console.error("Webhook error:", error)
+
+            throw throwError(
+                error.message || "Webhook processing failed",
+                error.status || 500
+            )
+        }
+    }
 }

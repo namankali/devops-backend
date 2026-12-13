@@ -28,4 +28,17 @@ router.post(
     }
 )
 
+router.post(
+    "/v1/events/security/ecr",
+    express.raw({ type: "application/json" }),
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        res.sendStatus(200)
+        controller.lambda_webhook({
+            body: req.body,
+            headers: req.headers
+        }).catch(console.error)
+
+    }
+)
+
 export default router
