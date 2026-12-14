@@ -27,6 +27,7 @@ interface AccessTokenPayload {
     session_id: number
 }
 
+
 interface UserSignup {
     email: string,
     username?: string,
