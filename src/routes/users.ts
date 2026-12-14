@@ -30,19 +30,22 @@ router.post("/v1/login", async (req: Request, res: Response, next: NextFunction)
             return
         }
 
+        const cookieOptions = {
+            httpOnly: true,
+            // secure: process.env.NODE_ENV === 'production',
+            secure: true,
+            sameSite: 'strict' as const,
+            path: '/',
+        };
+
         res.cookie("refresh-token", result.data["refresh_token"], {
-            httpOnly: false,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...cookieOptions,
             maxAge: 8 * 60 * 60 * 1000
         })
 
         res.cookie("x-access-token", result.data["x-access-token"], {
-            httpOnly: false,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...cookieOptions,
             maxAge: 2 * 60 * 60 * 1000,
-            path: "/"
         })
 
         res.status(result.status).send(result)
